@@ -1,0 +1,328 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  role      String   @default("STAFF") // OWNER, MANAGER, STAFF, ACCOUNTANT, READONLY
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  audits    AuditLog[]
+}
+
+model Customer {
+  id            String    @id @default(cuid())
+  name          String
+  phone         String
+  email         String?
+  address       String?
+  language      String    @default("English")
+  tags          String?   // comma separated tags
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  bookings      Booking[]
+  leads         Lead[]
+  receipts      Receipt[]
+}
+
+model Agency {
+  id            String    @id @default(cuid())
+  name          String
+  code          String?   @unique
+  contactPerson String?
+  phone         String?
+  email         String?
+  commissionTerms String?
+  paymentTerms  String?
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  bookings      Booking[]
+}
+
+model Supplier {
+  id            String    @id @default(cuid())
+  type          String    @default("AIRLINE") // AIRLINE, VISA_PROCESSOR, HOTEL, TRANSPORT, OTHER
+  name          String
+  contact       String?
+  email         String?
+  currency      String    @default("INR")
+  paymentTerms  String?
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  costLines     BookingCostLine[]
+  supplierBills SupplierBill[]
+  supplierPayments SupplierPayment[]
+}
+
+model MasterData {
+  id        String   @id @default(cuid())
+  category  String   // AIRLINE, AIRPORT, DESTINATION, VISA_TYPE, PACKAGE_NAME, EXPENSE_CATEGORY, PAYMENT_METHOD
+  name      String
+  code      String?
+  aliases   String?  // comma separated aliases
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([category, name])
+}
+
+model Lead {
+  id           String    @id @default(cuid())
+  name         String
+  phone        String
+  email        String?
+  enquiryDate  DateTime  @default(now())
+  service      String    // TICKET, VISA, HOLIDAY, UMRAH
+  destination  String?
+  source       String    @default("Walk-in") // Walk-in, Phone, WhatsApp, Website, Instagram, Facebook, Google Ads, Agency
+  campaignId   String?
+  campaign     Campaign? @relation(fields: [campaignId], references: [id])
+  assignedStaff String?
+  status       String    @default("New") // New, Contacted, Follow-up, Quoted, Won, Lost
+  nextFollowUp DateTime?
+  notes        String?
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Campaign {
+  id          String   @id @default(cuid())
+  name        String
+  channel     String
+  startDate   DateTime
+  endDate     DateTime
+  budget      Float    @default(0)
+  actualSpend Float    @default(0)
+  target      String?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  leads       Lead[]
+}
+
+model Booking {
+  id             String             @id @default(cuid())
+  bookingRef     String             @unique // e.g. INT-TK-2026-0001
+  serviceType    String             // TICKET, VISA, HOLIDAY, UMRAH
+  bookingDate    DateTime           @default(now())
+  status         String             @default("Confirmed") // Draft, Confirmed, Completed, Cancelled, Refunded
+  customerId     String
+  customer       Customer           @relation(fields: [customerId], references: [id])
+  agencyId       String?
+  agency         Agency?            @relation(fields: [agencyId], references: [id])
+  assignedStaff  String?
+
+  // Financial Summary (Decimal stored as Float for JS ease)
+  sellingPrice   Float              @default(0)
+  discount       Float              @default(0)
+  serviceFee     Float              @default(0)
+  otherCharge    Float              @default(0)
+  totalInvoice   Float              @default(0) // Net sales amount
+  supplierCostTotal Float           @default(0)
+  directExpense  Float              @default(0)
+  grossProfit    Float              @default(0) // totalInvoice - supplierCostTotal - directExpense
+  currency       String             @default("INR")
+  exchangeRate   Float              @default(1.0)
+
+  // Relations
+  ticketDetail   TicketDetail?
+  visaDetail     VisaDetail?
+  holidayDetail  HolidayDetail?
+  umrahDetail    UmrahDetail?
+  costLines      BookingCostLine[]
+  invoices       Invoice[]
+  receipts       Receipt[]
+  supplierBills  SupplierBill[]
+  supplierPayments SupplierPayment[]
+  refunds        Refund[]
+
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+}
+
+model TicketDetail {
+  id             String   @id @default(cuid())
+  bookingId      String   @unique
+  booking        Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  airline        String
+  pnr            String
+  ticketNumber   String
+  origin         String
+  destination    String
+  departureDate  DateTime
+  returnDate     DateTime?
+  travelClass    String   @default("Economy") // Economy, Business, First
+  tripType       String   @default("One-way") // One-way, Round-trip
+  passengerName  String
+  paxCount       Int      @default(1)
+  ticketingStatus String  @default("Issued")
+}
+
+model VisaDetail {
+  id             String    @id @default(cuid())
+  bookingId      String    @unique
+  booking        Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  applicantName  String
+  country        String
+  visaType       String
+  paxCount       Int       @default(1)
+  travelDate     DateTime?
+  processor      String?
+  referenceNo    String?
+  submissionDate DateTime?
+  expectedDate   DateTime?
+  visaStatus     String    @default("Processing") // Processing, Approved, Rejected, Cancelled
+}
+
+model HolidayDetail {
+  id             String    @id @default(cuid())
+  bookingId      String    @unique
+  booking        Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  packageName    String
+  destination    String
+  startDate      DateTime
+  endDate        DateTime
+  travellerCount Int       @default(1)
+  itineraryNotes String?
+}
+
+model UmrahDetail {
+  id             String    @id @default(cuid())
+  bookingId      String    @unique
+  booking        Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  groupName      String
+  packageName    String
+  departureDate  DateTime
+  returnDate     DateTime
+  pilgrimCount   Int       @default(1)
+  route          String?
+  groupLeader    String?
+  hotelMakkah    String?
+  hotelMadinah   String?
+}
+
+model BookingCostLine {
+  id         String   @id @default(cuid())
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+  description String
+  costAmount Float
+  currency   String   @default("INR")
+  createdAt  DateTime @default(now())
+}
+
+model Invoice {
+  id            String    @id @default(cuid())
+  invoiceNo     String    @unique
+  bookingId     String
+  booking       Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  amount        Float
+  taxAmount     Float     @default(0)
+  totalAmount   Float
+  status        String    @default("Unpaid") // Unpaid, Partial, Paid, Cancelled
+  dueDate       DateTime?
+  createdAt     DateTime  @default(now())
+  receipts      Receipt[]
+}
+
+model Receipt {
+  id            String    @id @default(cuid())
+  receiptNo     String    @unique
+  bookingId     String
+  booking       Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer  @relation(fields: [customerId], references: [id])
+  invoiceId     String?
+  invoice       Invoice?  @relation(fields: [invoiceId], references: [id])
+  amount        Float
+  paymentMethod String    @default("Cash") // Cash, Bank Transfer, UPI, Credit Card
+  account       String    @default("Main Cash") // Cash, HDFC Bank, etc.
+  referenceNo   String?
+  receiptDate   DateTime  @default(now())
+  notes         String?
+  createdAt     DateTime  @default(now())
+}
+
+model SupplierBill {
+  id            String    @id @default(cuid())
+  billNo        String    @unique
+  bookingId     String
+  booking       Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  supplierId    String
+  supplier      Supplier  @relation(fields: [supplierId], references: [id])
+  amount        Float
+  dueDate       DateTime?
+  status        String    @default("Unpaid") // Unpaid, Partial, Paid
+  createdAt     DateTime  @default(now())
+  payments      SupplierPayment[]
+}
+
+model SupplierPayment {
+  id             String       @id @default(cuid())
+  paymentNo      String       @unique
+  bookingId      String?
+  booking        Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  supplierId     String
+  supplier       Supplier     @relation(fields: [supplierId], references: [id])
+  supplierBillId String?
+  supplierBill   SupplierBill? @relation(fields: [supplierBillId], references: [id])
+  amount         Float
+  paymentMethod  String       @default("Bank Transfer")
+  account        String       @default("HDFC Bank")
+  referenceNo    String?
+  paymentDate    DateTime     @default(now())
+  notes          String?
+  createdAt      DateTime     @default(now())
+}
+
+model Expense {
+  id            String   @id @default(cuid())
+  expenseNo     String   @unique
+  category      String   // Rent, Salary, Utilities, Marketing, Software, Travel, Office, Miscellaneous
+  amount        Float
+  paymentAccount String  @default("HDFC Bank")
+  paymentMethod String   @default("Bank Transfer")
+  referenceNo   String?
+  expenseDate   DateTime @default(now())
+  paidTo        String?
+  notes         String?
+  createdAt     DateTime @default(now())
+}
+
+model Refund {
+  id            String   @id @default(cuid())
+  refundNo      String   @unique
+  bookingId     String
+  booking       Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  amount        Float
+  reason        String
+  status        String   @default("Processed")
+  createdAt     DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String   // CREATE, UPDATE, DELETE, VOID
+  entity    String   // Booking, Customer, Receipt, etc.
+  entityId  String
+  details   String
+  createdAt DateTime @default(now())
+}
